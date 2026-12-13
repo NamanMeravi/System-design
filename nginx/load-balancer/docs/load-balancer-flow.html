@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nginx load balancer flow</title>
+<meta name="claude:search" content="An interactive flow diagram of an nginx load balancer running in Docker Compose with three Node.js Express apps. Press Send request to watch a request travel from the browser through the 8080 port mapping into nginx and on to app1, app2 or app3, switching between round robin, weighted and ip_hash. Below are the step-by-step journey, which config line drives each part, and the direct debug ports. Black, white and mint system-design explainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--field:light-dark(#b8f5d0,#07150d);--fink:light-dark(#000,#b8f5d0);--soft:light-dark(#5a5a5a,#a9b8ae);--rule:light-dark(#000,#2d4a39)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px);font-weight:700;max-width:20ch}
+h2{font-size:clamp(26px,3.4vw,38px);margin-bottom:20px}
+h3{font-size:19px;font-weight:700;margin-bottom:4px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:18px;margin-top:16px;color:var(--soft)}
+code{font:14px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+header.band{padding-bottom:24px}
+
+/* diagram band */
+.field{background:var(--field);color:var(--fink);border-block:2px solid var(--rule)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px;align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto;color:var(--fink)}
+.bx{fill:var(--field);stroke:currentColor;stroke-width:2}
+.t{fill:currentColor;font:500 13px Inter,sans-serif}
+.ts{fill:currentColor;font:400 12px Inter,sans-serif;opacity:.8}
+.tb{fill:currentColor;font:700 22px "Space Grotesk",sans-serif}
+.ln{stroke:currentColor;stroke-width:2;fill:none}
+.dash{stroke-dasharray:7 6}
+.app .bx,.app text{transition:fill .2s}
+.app.hit .bx{fill:var(--fink)}.app.hit text{fill:var(--field);opacity:1}
+.req{fill:var(--fink)}.res{fill:var(--field);stroke:var(--fink);stroke-width:3}
+
+.panel{display:grid;gap:16px}
+fieldset{border:2px solid var(--fink);border-radius:10px;padding:12px 14px;margin:0}
+legend{font-weight:600;padding:0 6px}
+label.opt{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+input[type=radio]{width:20px;height:20px;accent-color:var(--fink);margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:2px solid var(--fink);background:var(--fink);color:var(--field);cursor:pointer}
+button.ghost{background:transparent;color:var(--fink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--fink);outline-offset:3px}
+.snip{background:var(--bg);color:var(--ink);border:2px solid var(--fink);border-radius:10px;padding:12px 14px;margin:0;font-size:13px}
+.out{background:var(--bg);color:var(--ink);border-radius:10px;border:2px solid var(--fink);padding:12px 14px}
+.out ol{margin:0;padding-left:22px;font-size:14px}
+.out li{padding:2px 0}
+.out .resp{font:13px/1.45 ui-monospace,Consolas,monospace;margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.small{font-size:13px;color:var(--soft);margin:0}
+.field .small{color:inherit;opacity:.75}
+
+/* steps */
+ol.steps{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 40px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:48px minmax(0,1fr);gap:14px;padding:18px 0;border-top:2px solid var(--ink)}
+ol.steps li::before{content:counter(s);width:40px;height:40px;border-radius:50%;background:var(--field);color:var(--fink);border:2px solid var(--fink);display:grid;place-items:center;font:700 18px "Space Grotesk",sans-serif}
+ol.steps p{margin:0 0 6px}
+.ref{font-size:13px;color:var(--soft)}
+
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--soft);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:40px}
+.cmd{position:relative}
+.cmd pre{background:var(--field);color:var(--fink);border:2px solid var(--fink);border-radius:10px;padding:14px 16px;margin:0 0 14px;font-size:14px}
+.cmd button{position:absolute;top:8px;right:8px;min-height:36px;padding:0 12px;font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--soft)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="wrap">
+  <h1>Every request enters through nginx, which hands it to one of three apps</h1>
+  <p class="lede">Your browser only ever talks to <code>localhost:8080</code>. Docker passes that to nginx, and nginx picks app1, app2 or app3 inside a private network. Press Send request to watch it happen.</p>
+</div></header>
+
+<section class="band field"><div class="wrap stage">
+  <figure style="margin:0">
+    <svg id="map" viewBox="0 0 1000 520" role="img" aria-label="A request goes from the browser to localhost port 8080, Docker maps it to nginx port 80, and nginx forwards it to app1, app2 or app3 on port 8000 inside the backend network.">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+      </defs>
+
+      <!-- docker network boundary -->
+      <rect x="232" y="16" width="752" height="488" rx="16" class="ln dash"/>
+      <text x="256" y="44" class="t" style="font-weight:600">Docker network “backend”</text>
+      <text x="256" y="62" class="ts">private: your laptop cannot see inside</text>
+
+      <!-- browser -->
+      <rect x="16" y="200" width="156" height="120" rx="10" class="bx"/>
+      <line x1="16" y1="224" x2="172" y2="224" class="ln"/>
+      <circle cx="30" cy="212" r="4" fill="currentColor"/><circle cx="44" cy="212" r="4" fill="currentColor"/><circle cx="58" cy="212" r="4" fill="currentColor"/>
+      <text x="94" y="262" text-anchor="middle" class="tb" style="font-size:19px">Browser</text>
+      <text x="94" y="284" text-anchor="middle" class="t">localhost:8080</text>
+      <text x="94" y="302" text-anchor="middle" class="ts">your laptop</text>
+      <text x="94" y="350" text-anchor="middle" class="ts">GET /</text>
+
+      <!-- port gate -->
+      <rect x="194" y="236" width="76" height="48" rx="6" class="bx" style="stroke-width:3"/>
+      <text x="232" y="257" text-anchor="middle" class="t" style="font-weight:600">8080</text>
+      <text x="232" y="275" text-anchor="middle" class="ts">→ 80</text>
+      <text x="232" y="306" text-anchor="middle" class="ts">port mapping</text>
+
+      <!-- nginx -->
+      <rect x="312" y="170" width="208" height="180" rx="12" class="bx"/>
+      <text x="416" y="208" text-anchor="middle" class="tb">nginx</text>
+      <text x="416" y="232" text-anchor="middle" class="t">listen 80</text>
+      <line x1="332" y1="250" x2="500" y2="250" class="ln" style="stroke-width:1;opacity:.5"/>
+      <text x="416" y="274" text-anchor="middle" class="t">upstream node_backend</text>
+      <text x="416" y="298" text-anchor="middle" class="t" id="algoTxt" style="font-weight:600">round robin</text>
+      <text x="416" y="326" text-anchor="middle" class="ts">picks the next server</text>
+      <text x="416" y="384" text-anchor="middle" class="ts">Docker DNS turns “app2”</text>
+      <text x="416" y="402" text-anchor="middle" class="ts">into an IP like 172.18.0.4</text>
+
+      <!-- request paths -->
+      <path id="pIn" d="M172 260 L194 260 M270 260 L312 260" class="ln" marker-end="url(#ar)"/>
+      <path id="pRide" d="M172 260 L312 260" fill="none" stroke="none"/>
+      <path id="p0" d="M520 260 C625 260 625 110 730 110" class="ln" marker-end="url(#ar)"/>
+      <path id="p1" d="M520 260 L730 260" class="ln" marker-end="url(#ar)"/>
+      <path id="p2" d="M520 260 C625 260 625 410 730 410" class="ln" marker-end="url(#ar)"/>
+      <text x="694" y="98" text-anchor="end" class="ts">app1:8000</text>
+      <text x="694" y="248" text-anchor="end" class="ts">app2:8000</text>
+      <text x="694" y="398" text-anchor="end" class="ts">app3:8000</text>
+      <text x="580" y="290" text-anchor="middle" class="ts">proxy_pass</text>
+
+      <!-- apps -->
+      <g id="apps"></g>
+      <g id="dots"></g>
+    </svg>
+    <figcaption class="small" style="margin-top:8px">Solid arrows are the request path. Only port 8080 crosses the dashed line from your laptop into Docker.</figcaption>
+  </figure>
+
+  <div class="panel">
+    <fieldset>
+      <legend>How nginx picks</legend>
+      <label class="opt"><input type="radio" name="mode" id="m-rr" value="rr" checked> Round robin (your setup)</label>
+      <label class="opt"><input type="radio" name="mode" id="m-w" value="w"> Weighted, app1 weight=3</label>
+      <label class="opt"><input type="radio" name="mode" id="m-ip" value="ip"> ip_hash, same client to same app</label>
+    </fieldset>
+    <pre class="snip" id="snip"></pre>
+    <div class="btns">
+      <button id="send">Send request</button>
+      <button id="send6" class="ghost">Send 6</button>
+      <button id="reset" class="ghost">Reset</button>
+    </div>
+    <div class="out" aria-live="polite">
+      <pre class="resp" id="resp">No request yet.</pre>
+      <ol id="log" reversed></ol>
+    </div>
+    <p class="small">Container IPs are examples from one run; Docker can assign different ones.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>The journey of one request, in 7 steps</h2>
+  <ol class="steps">
+    <li><div><h3>You open localhost:8080</h3><p>The browser sends <code>GET /</code> to port 8080 on your own laptop.</p><span class="ref">Your browser</span></div></li>
+    <li><div><h3>Docker forwards 8080 to nginx</h3><p>The mapping <code>"8080:80"</code> means “laptop port 8080 goes to port 80 inside the nginx container”. This is the only door from your laptop into the network.</p><span class="ref">docker-compose.yml, nginx → ports</span></div></li>
+    <li><div><h3>nginx accepts it</h3><p>The <code>server</code> block with <code>listen 80;</code> receives it, and <code>location /</code> matches every path.</p><span class="ref">nginx/nginx.conf:13–16</span></div></li>
+    <li><div><h3>nginx picks a backend</h3><p><code>proxy_pass http://node_backend;</code> sends the request to the upstream group. With no algorithm set, nginx uses round robin: app1, then app2, then app3, then back to app1.</p><span class="ref">nginx/nginx.conf:7–11, 17</span></div></li>
+    <li><div><h3>Docker DNS finds the container</h3><p>All four containers share the <code>backend</code> network, so the name <code>app2</code> resolves to that container's IP. nginx connects to port 8000 and adds headers such as <code>X-Real-IP</code> with your real address.</p><span class="ref">docker-compose.yml, networks</span></div></li>
+    <li><div><h3>Express handles it</h3><p>The app listens on <code>0.0.0.0:8000</code>, logs <code>[app2] GET /</code> and replies with JSON that includes <code>"server": "app2"</code>.</p><span class="ref">src/index.js</span></div></li>
+    <li><div><h3>The reply goes back through nginx</h3><p>nginx returns the response to your browser and adds <code>X-Upstream-Server</code>, showing which backend address answered. The browser never learns the app's address any other way.</p><span class="ref">nginx/nginx.conf, add_header</span></div></li>
+  </ol>
+</div></section>
+
+<section class="band field"><div class="wrap">
+  <h2>Two ways in: through nginx, or straight to one app</h2>
+  <figure style="margin:0">
+    <div class="scroll">
+    <svg viewBox="0 0 1000 230" role="img" aria-label="localhost:8080 goes through nginx to any of the three apps. localhost:8001 skips nginx and goes straight to app1." style="min-width:560px">
+      <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect x="10" y="30" width="200" height="60" rx="10" class="bx"/><text x="110" y="66" text-anchor="middle" class="t" style="font-weight:600">localhost:8080</text>
+      <rect x="380" y="30" width="200" height="60" rx="10" class="bx"/><text x="480" y="66" text-anchor="middle" class="tb" style="font-size:20px">nginx</text>
+      <rect x="750" y="30" width="240" height="60" rx="10" class="bx"/><text x="870" y="66" text-anchor="middle" class="t" style="font-weight:600">app1, app2 or app3</text>
+      <line x1="210" y1="60" x2="378" y2="60" class="ln" marker-end="url(#ar2)"/><text x="294" y="50" text-anchor="middle" class="ts">8080 → 80</text>
+      <line x1="580" y1="60" x2="748" y2="60" class="ln" marker-end="url(#ar2)"/><text x="664" y="50" text-anchor="middle" class="ts">load balanced</text>
+
+      <rect x="10" y="140" width="200" height="60" rx="10" class="bx"/><text x="110" y="176" text-anchor="middle" class="t" style="font-weight:600">localhost:8001</text>
+      <rect x="380" y="140" width="200" height="60" rx="10" class="ln dash" style="opacity:.45"/><text x="480" y="176" text-anchor="middle" class="ts">nginx skipped</text>
+      <rect x="750" y="140" width="240" height="60" rx="10" class="bx"/><text x="870" y="176" text-anchor="middle" class="t" style="font-weight:600">app1 only</text>
+      <line x1="210" y1="170" x2="748" y2="170" class="ln dash" marker-end="url(#ar2)"/><text x="294" y="160" text-anchor="middle" class="ts">8001 → 8000</text>
+    </svg>
+    </div>
+    <figcaption class="small" style="margin-top:8px">8002 and 8003 do the same for app2 and app3. These debug doors exist because of the <code>ports</code> lines on each app in docker-compose.yml. In production you would remove them so every request has to pass through nginx.</figcaption>
+  </figure>
+</div></section>
+
+<section class="band"><div class="wrap two">
+  <div>
+    <h2>Which line controls which part</h2>
+    <table class="stack">
+      <thead><tr><th>Part of the diagram</th><th>File</th><th>Setting</th></tr></thead>
+      <tbody>
+        <tr><td>The door 8080 → 80</td><td>docker-compose.yml</td><td><code>ports: "8080:80"</code></td></tr>
+        <tr><td>nginx receiving</td><td>nginx/nginx.conf</td><td><code>listen 80;</code></td></tr>
+        <tr><td>The group of servers</td><td>nginx/nginx.conf</td><td><code>upstream node_backend { … }</code></td></tr>
+        <tr><td>Handing off</td><td>nginx/nginx.conf</td><td><code>proxy_pass http://node_backend;</code></td></tr>
+        <tr><td>The dashed private network</td><td>docker-compose.yml</td><td><code>networks: backend</code></td></tr>
+        <tr><td>Names app1, app2, app3</td><td>docker-compose.yml</td><td>service names, <code>hostname:</code></td></tr>
+        <tr><td>Port 8000 on each app</td><td>src/index.js</td><td><code>const PORT = 8000;</code></td></tr>
+        <tr><td>“Which server?” header</td><td>nginx/nginx.conf</td><td><code>add_header X-Upstream-Server</code></td></tr>
+        <tr><td>Debug doors 8001–8003</td><td>docker-compose.yml</td><td><code>ports: "8001:8000"</code> …</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <h2>See it on your machine</h2>
+    <p>Watch the apps' logs in one terminal:</p>
+    <div class="cmd"><pre id="c1">docker compose logs -f app1 app2 app3</pre><button class="ghost" data-c="c1">Copy</button></div>
+    <p>Then send 9 requests from PowerShell in another terminal. Each app's name prints three times, in turn:</p>
+    <div class="cmd"><pre id="c2">1..9 | % { (curl.exe -s localhost:8080 | ConvertFrom-Json).server }</pre><button class="ghost" data-c="c2">Copy</button></div>
+    <p>See the header nginx adds:</p>
+    <div class="cmd"><pre id="c3">curl.exe -i localhost:8080</pre><button class="ghost" data-c="c3">Copy</button></div>
+    <p class="small">After you edit nginx.conf, run <code>docker compose restart nginx</code> to load the change.</p>
+  </div>
+</div></section>
+
+<script>
+{
+  const NS = 'http://www.w3.org/2000/svg';
+  const apps = ['app1', 'app2', 'app3'];
+  const ips = ['172.18.0.2', '172.18.0.4', '172.18.0.3'];
+  const ys = [60, 210, 360];
+  const modes = {
+    rr: { w: [1, 1, 1], name: 'round robin', conf: 'upstream node_backend {\n    server app1:8000;\n    server app2:8000;\n    server app3:8000;\n}' },
+    w:  { w: [3, 1, 1], name: 'weighted 3 : 1 : 1', conf: 'upstream node_backend {\n    server app1:8000 weight=3;\n    server app2:8000;\n    server app3:8000;\n}' },
+    ip: { w: [1, 1, 1], name: 'ip_hash', conf: 'upstream node_backend {\n    ip_hash;\n    server app1:8000;\n    server app2:8000;\n    server app3:8000;\n}' }
+  };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = id => document.getElementById(id);
+
+  $('apps').innerHTML = apps.map((a, i) => `
+    <g class="app" id="g${i}">
+      <rect x="730" y="${ys[i]}" width="236" height="100" rx="12" class="bx"/>
+      <text x="750" y="${ys[i] + 38}" class="tb">${a}</text>
+      <text x="750" y="${ys[i] + 62}" class="t">Express · port 8000</text>
+      <text x="750" y="${ys[i] + 82}" class="ts">hostname: ${a}</text>
+      <text x="950" y="${ys[i] + 36}" text-anchor="end" class="t" id="n${i}">0</text>
+      <text x="950" y="${ys[i] + 54}" text-anchor="end" class="ts">requests</text>
+    </g>`).join('');
+
+  let mode = 'rr', cur = [0, 0, 0], counts = [0, 0, 0], total = 0;
+
+  function pick() {
+    if (mode === 'ip') return 1; // your IP always hashes to the same app
+    const w = modes[mode].w, sum = w.reduce((a, b) => a + b, 0);
+    let best = 0;
+    for (let i = 0; i < 3; i++) { cur[i] += w[i]; if (cur[i] > cur[best]) best = i; }
+    cur[best] -= sum;
+    return best;
+  }
+
+  function ride(dot, path, ms, back) {
+    return new Promise(done => {
+      const len = path.getTotalLength();
+      if (reduce) { const p = path.getPointAtLength(back ? 0 : len); dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); return done(); }
+      const t0 = performance.now();
+      const step = now => {
+        const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2;
+        const p = path.getPointAtLength((back ? 1 - e : e) * len);
+        dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+        k < 1 ? requestAnimationFrame(step) : done();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  const wait = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+
+  async function send() {
+    const i = pick(), n = ++total;
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('r', 9); dot.setAttribute('class', 'req');
+    $('dots').appendChild(dot);
+    await ride(dot, $('pRide'), 550);
+    await ride(dot, $('p' + i), 650);
+    const g = $('g' + i); g.classList.add('hit');
+    counts[i]++; $('n' + i).textContent = counts[i];
+    await wait(300);
+    dot.setAttribute('class', 'res');
+    await ride(dot, $('p' + i), 650, true);
+    g.classList.remove('hit');
+    await ride(dot, $('pRide'), 550, true);
+    dot.remove();
+    $('resp').textContent = `HTTP/1.1 200 OK\nX-Upstream-Server: ${ips[i]}:8000\n\n{"server": "${apps[i]}", "port": 8000}`;
+    const li = document.createElement('li');
+    li.value = n;
+    li.textContent = `went to ${apps[i]}`;
+    $('log').prepend(li);
+    while ($('log').children.length > 6) $('log').lastElementChild.remove();
+  }
+
+  function setMode(m) {
+    mode = m; cur = [0, 0, 0];
+    $('snip').textContent = modes[m].conf;
+    $('algoTxt').textContent = modes[m].name;
+  }
+  function reset() {
+    counts = [0, 0, 0]; total = 0; cur = [0, 0, 0];
+    counts.forEach((_, i) => $('n' + i).textContent = 0);
+    $('log').innerHTML = ''; $('resp').textContent = 'No request yet.';
+  }
+
+  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { setMode(r.value); reset(); }));
+  $('send').addEventListener('click', send);
+  $('send6').addEventListener('click', async () => { for (let k = 0; k < 6; k++) { send(); await wait(500); } });
+  $('reset').addEventListener('click', reset);
+  document.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($(b.dataset.c).textContent); b.textContent = 'Copied'; }
+    catch { b.textContent = 'Select and copy'; }
+    setTimeout(() => b.textContent = 'Copy', 1500);
+  }));
+
+  setMode('rr');
+}
+</script>
+</body>
+</html>

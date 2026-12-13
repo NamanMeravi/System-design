@@ -1,0 +1,42 @@
+services:
+
+  app1:
+    build: .
+    hostname: app1
+    ports:
+      - "8001:8000"
+    networks:
+      - backend
+
+  app2:
+    build: .
+    hostname: app2
+    ports:
+      - "8002:8000"
+    networks:
+      - backend
+
+  app3:
+    build: .
+    hostname: app3
+    ports:
+      - "8003:8000"
+    networks:
+      - backend
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - app1
+      - app2
+      - app3
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
